@@ -25,7 +25,8 @@ jobs:
           POSTGRES_USER: ai_reviewer
           POSTGRES_PASSWORD: secure_password
           POSTGRES_DB: ai_reviewer
-        ports: 5432:5432
+        ports:
+          - 5432:5432
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -34,7 +35,8 @@ jobs:
       
       redis:
         image: redis:7-alpine
-        ports: 6379:6379
+        ports:
+          - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
