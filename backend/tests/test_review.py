@@ -1,6 +1,8 @@
-import pytest
-from app.services.code_review import CodeReviewService, ComplexityVisitor
 import ast
+
+import pytest
+
+from app.services.code_review import CodeReviewService, ComplexityVisitor
 
 
 @pytest.fixture
@@ -17,7 +19,7 @@ def hello():
         tree = ast.parse(code)
         visitor = ComplexityVisitor()
         visitor.visit(tree)
-        
+
         assert visitor.loop_count == 0
         assert visitor.max_nesting == 0
         assert visitor.get_time_complexity() == "O(1)"
@@ -34,7 +36,7 @@ def sum_array(arr):
         tree = ast.parse(code)
         visitor = ComplexityVisitor()
         visitor.visit(tree)
-        
+
         assert visitor.loop_count == 1
         assert visitor.get_time_complexity() == "O(n)"
         assert visitor.get_space_complexity() == "O(1)"
@@ -53,7 +55,7 @@ def matrix_multiply(a, b):
         tree = ast.parse(code)
         visitor = ComplexityVisitor()
         visitor.visit(tree)
-        
+
         assert visitor.loop_count == 2
         assert visitor.max_nesting == 2
         assert visitor.get_time_complexity() == "O(n^2)"
@@ -69,7 +71,7 @@ def factorial(n):
         tree = ast.parse(code)
         visitor = ComplexityVisitor()
         visitor.visit(tree)
-        
+
         assert visitor.recursive_calls == 1
         assert visitor.get_space_complexity() == "O(n)"
 
@@ -81,7 +83,7 @@ def squares(n):
         tree = ast.parse(code)
         visitor = ComplexityVisitor()
         visitor.visit(tree)
-        
+
         assert visitor.loop_count == 1
         assert visitor.get_time_complexity() == "O(n)"
 
@@ -91,7 +93,7 @@ class TestCodeReviewService:
     async def test_python_syntax_error(self, code_review_service):
         code = "def hello(:\n    return 'world'"
         result = await code_review_service.review_code(code, "python", "beginner")
-        
+
         assert result["status"] == "completed"
         assert any(issue["type"] == "syntax" for issue in result["issues"])
 
@@ -107,7 +109,7 @@ def fibonacci(n):
     return fib
 """
         result = await code_review_service.review_code(code, "python", "beginner")
-        
+
         assert result["status"] == "completed"
         assert "complexity" in result
         assert result["complexity"]["time_complexity"] == "O(n)"
@@ -120,7 +122,7 @@ user_input = input("Enter command: ")
 os.system(user_input)
 """
         result = await code_review_service.review_code(code, "python", "beginner")
-        
+
         assert result["status"] == "completed"
         # Should detect security issue
         security_issues = [i for i in result["issues"] if i["type"] == "security"]

@@ -1,7 +1,9 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
 from datetime import datetime
-from app.models.review import ReviewStatus, IssueSeverity, IssueType
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+from app.models.review import IssueSeverity, IssueType, ReviewStatus
 
 
 class CodeReviewRequest(BaseModel):
@@ -9,7 +11,9 @@ class CodeReviewRequest(BaseModel):
     language: str = Field(..., pattern="^(python|javascript|typescript)$")
     filename: Optional[str] = Field(None, max_length=255)
     project_id: Optional[int] = None
-    skill_level: str = Field(default="beginner", pattern="^(beginner|intermediate|advanced)$")
+    skill_level: str = Field(
+        default="beginner", pattern="^(beginner|intermediate|advanced)$"
+    )
 
 
 class ReviewIssueResponse(BaseModel):
@@ -89,7 +93,9 @@ class ReviewListResponse(BaseModel):
 class ExplainCodeRequest(BaseModel):
     code: str = Field(..., min_length=1, max_length=50000)
     language: str = Field(..., pattern="^(python|javascript|typescript)$")
-    skill_level: str = Field(default="beginner", pattern="^(beginner|intermediate|advanced)$")
+    skill_level: str = Field(
+        default="beginner", pattern="^(beginner|intermediate|advanced)$"
+    )
     focus: Optional[str] = None  # specific aspect to explain
 
 

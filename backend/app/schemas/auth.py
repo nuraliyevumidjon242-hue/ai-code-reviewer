@@ -1,7 +1,9 @@
-from pydantic import BaseModel, EmailStr, Field
-from typing import Optional
 from datetime import datetime
-from app.models.user import UserRole, AuthProvider
+from typing import Optional
+
+from pydantic import BaseModel, EmailStr, Field
+
+from app.models.user import AuthProvider, UserRole
 
 
 class UserBase(BaseModel):

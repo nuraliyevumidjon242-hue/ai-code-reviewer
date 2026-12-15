@@ -1,6 +1,8 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
 from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
 from app.models.chat import ChatRole
 
 
@@ -8,14 +10,18 @@ class ChatSessionCreate(BaseModel):
     title: Optional[str] = Field(None, max_length=255)
     review_id: Optional[int] = None
     language: str = Field(default="uz", pattern="^(uz|en)$")
-    skill_level: str = Field(default="beginner", pattern="^(beginner|intermediate|advanced)$")
+    skill_level: str = Field(
+        default="beginner", pattern="^(beginner|intermediate|advanced)$"
+    )
     context: Optional[Dict[str, Any]] = None
 
 
 class ChatSessionUpdate(BaseModel):
     title: Optional[str] = Field(None, max_length=255)
     language: Optional[str] = Field(None, pattern="^(uz|en)$")
-    skill_level: Optional[str] = Field(None, pattern="^(beginner|intermediate|advanced)$")
+    skill_level: Optional[str] = Field(
+        None, pattern="^(beginner|intermediate|advanced)$"
+    )
 
 
 class ChatSessionResponse(BaseModel):
@@ -55,7 +61,9 @@ class ChatRequest(BaseModel):
     session_id: Optional[int] = None
     review_id: Optional[int] = None
     language: str = Field(default="uz", pattern="^(uz|en)$")
-    skill_level: str = Field(default="beginner", pattern="^(beginner|intermediate|advanced)$")
+    skill_level: str = Field(
+        default="beginner", pattern="^(beginner|intermediate|advanced)$"
+    )
     context: Optional[Dict[str, Any]] = None
 
 

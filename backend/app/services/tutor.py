@@ -1,8 +1,9 @@
-from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
-from app.services.ai_provider import get_ai_provider, AIResponse
-from app.core.config import settings
+from typing import Any, Dict, List, Optional
+
 import structlog
+
+from app.services.ai_provider import get_ai_provider
 
 logger = structlog.get_logger()
 
@@ -25,23 +26,22 @@ class AITutorService:
         session_history: List[Dict[str, Any]],
         language: str = "uz",
         skill_level: str = "beginner",
-        context: Optional[Dict[str, Any]] = None
+        context: Optional[Dict[str, Any]] = None,
     ) -> TutorResponse:
         system_prompt = self._get_system_prompt(language, skill_level)
-        
+
         # Build conversation history
         conversation = self._build_conversation(session_history, message, context)
-        
-        user_prompt = self._get_chat_prompt(conversation, language, skill_level, context)
-        
+
+        user_prompt = self._get_chat_prompt(
+            conversation, language, skill_level, context
+        )
+
         schema = {
             "type": "object",
             "properties": {
                 "response": {"type": "string"},
-                "suggested_questions": {
-                    "type": "array",
-                    "items": {"type": "string"}
-                },
+                "suggested_questions": {"type": "array", "items": {"type": "string"}},
                 "exercises": {
                     "type": "array",
                     "items": {
@@ -49,25 +49,30 @@ class AITutorService:
                         "properties": {
                             "title": {"type": "string"},
                             "description": {"type": "string"},
-                            "difficulty": {"type": "string", "enum": ["easy", "medium", "hard"]},
+                            "difficulty": {
+                                "type": "string",
+                                "enum": ["easy", "medium", "hard"],
+                            },
                             "starter_code": {"type": "string"},
                             "solution": {"type": "string"},
-                            "hints": {"type": "array", "items": {"type": "string"}}
-                        }
-                    }
+                            "hints": {"type": "array", "items": {"type": "string"}},
+                        },
+                    },
                 },
-                "metadata": {"type": "object"}
+                "metadata": {"type": "object"},
             },
-            "required": ["response", "suggested_questions", "exercises", "metadata"]
+            "required": ["response", "suggested_questions", "exercises", "metadata"],
         }
-        
+
         try:
-            result = await self.ai_provider.generate_structured(user_prompt, schema, system_prompt)
+            result = await self.ai_provider.generate_structured(
+                user_prompt, schema, system_prompt
+            )
             return TutorResponse(
                 message=result.get("response", ""),
                 suggested_questions=result.get("suggested_questions", []),
                 exercises=result.get("exercises", []),
-                metadata=result.get("metadata", {})
+                metadata=result.get("metadata", {}),
             )
         except Exception as e:
             logger.error("tutor_chat_failed", error=str(e))
@@ -75,7 +80,7 @@ class AITutorService:
                 message="Kechirasiz, xatolik yuz berdi. Iltimos, qayta urinib ko'ring.",
                 suggested_questions=[],
                 exercises=[],
-                metadata={"error": str(e)}
+                metadata={"error": str(e)},
             )
 
     async def explain_code(
@@ -83,7 +88,7 @@ class AITutorService:
         code: str,
         language: str,
         skill_level: str = "beginner",
-        focus: Optional[str] = None
+        focus: Optional[str] = None,
     ) -> Dict[str, Any]:
         system_prompt = self._get_explain_prompt(language, skill_level)
         user_prompt = f"""Explain this {language} code for a {skill_level} level learner.
@@ -112,38 +117,42 @@ Provide:
                         "properties": {
                             "line": {"type": "integer"},
                             "code": {"type": "string"},
-                            "explanation": {"type": "string"}
-                        }
-                    }
+                            "explanation": {"type": "string"},
+                        },
+                    },
                 },
                 "key_concepts": {"type": "array", "items": {"type": "string"}},
-                "suggested_exercises": {"type": "array", "items": {"type": "string"}}
+                "suggested_exercises": {"type": "array", "items": {"type": "string"}},
             },
-            "required": ["explanation", "line_by_line", "key_concepts", "suggested_exercises"]
+            "required": [
+                "explanation",
+                "line_by_line",
+                "key_concepts",
+                "suggested_exercises",
+            ],
         }
-        
+
         try:
-            return await self.ai_provider.generate_structured(user_prompt, schema, system_prompt)
+            return await self.ai_provider.generate_structured(
+                user_prompt, schema, system_prompt
+            )
         except Exception as e:
             logger.error("explain_code_failed", error=str(e))
             return {
                 "explanation": "Kodni tushuntirishda xatolik yuz berdi.",
                 "line_by_line": [],
                 "key_concepts": [],
-                "suggested_exercises": []
+                "suggested_exercises": [],
             }
 
     async def optimize_code(
-        self,
-        code: str,
-        language: str,
-        focus: Optional[str] = None
+        self, code: str, language: str, focus: Optional[str] = None
     ) -> Dict[str, Any]:
         system_prompt = f"""You are an expert {language} optimizer.
 Focus: {focus or 'general optimization (performance, readability, best practices)'}
 
 Provide optimized code with clear explanations of improvements."""
-        
+
         user_prompt = f"""Optimize this {language} code:
 
 ```{language}
@@ -168,36 +177,35 @@ Return:
                             "type": {"type": "string"},
                             "description": {"type": "string"},
                             "before": {"type": "string"},
-                            "after": {"type": "string"}
-                        }
-                    }
-                }
+                            "after": {"type": "string"},
+                        },
+                    },
+                },
             },
-            "required": ["optimized_code", "explanation", "improvements"]
+            "required": ["optimized_code", "explanation", "improvements"],
         }
-        
+
         try:
-            return await self.ai_provider.generate_structured(user_prompt, schema, system_prompt)
+            return await self.ai_provider.generate_structured(
+                user_prompt, schema, system_prompt
+            )
         except Exception as e:
             logger.error("optimize_code_failed", error=str(e))
             return {
                 "optimized_code": code,
                 "explanation": "Optimallashtirishda xatolik yuz berdi.",
-                "improvements": []
+                "improvements": [],
             }
 
     def _get_system_prompt(self, language: str, skill_level: str) -> str:
-        lang_names = {
-            "uz": "O'zbek",
-            "en": "English"
-        }
-        
+        lang_names = {"uz": "O'zbek", "en": "English"}
+
         level_guides = {
             "beginner": "Use simple terms, avoid jargon. Explain concepts with analogies. Encourage learning.",
             "intermediate": "Use technical terms appropriately. Focus on best practices and patterns.",
-            "advanced": "Deep technical discussion. Focus on architecture, optimization, trade-offs."
+            "advanced": "Deep technical discussion. Focus on architecture, optimization, trade-offs.",
         }
-        
+
         return f"""You are a friendly, patient programming tutor.
 Language: {lang_names.get(language, 'English')}
 Student level: {skill_level}
@@ -223,7 +231,7 @@ Be clear, educational, and encouraging. Break down complex concepts."""
         conversation: List[Dict[str, str]],
         language: str,
         skill_level: str,
-        context: Optional[Dict[str, Any]]
+        context: Optional[Dict[str, Any]],
     ) -> str:
         context_str = ""
         if context:
@@ -233,12 +241,14 @@ Be clear, educational, and encouraging. Break down complex concepts."""
                 context_str += f"\n\nCode review summary: {context['review_summary']}"
             if context.get("current_topic"):
                 context_str += f"\n\nCurrent learning topic: {context['current_topic']}"
-        
-        history_str = "\n".join([
-            f"{msg['role'].capitalize()}: {msg['content']}" 
-            for msg in conversation[-10:]  # Last 10 messages
-        ])
-        
+
+        history_str = "\n".join(
+            [
+                f"{msg['role'].capitalize()}: {msg['content']}"
+                for msg in conversation[-10:]  # Last 10 messages
+            ]
+        )
+
         return f"""Conversation history:
 {history_str}
 {context_str}
@@ -251,15 +261,14 @@ Respond as a tutor following the JSON format."""
         self,
         session_history: List[Dict[str, Any]],
         current_message: str,
-        context: Optional[Dict[str, Any]]
+        context: Optional[Dict[str, Any]],
     ) -> List[Dict[str, str]]:
         conversation = []
-        
+
         for msg in session_history[-10:]:  # Last 10 messages
-            conversation.append({
-                "role": msg.get("role", "user"),
-                "content": msg.get("content", "")
-            })
-        
+            conversation.append(
+                {"role": msg.get("role", "user"), "content": msg.get("content", "")}
+            )
+
         conversation.append({"role": "user", "content": current_message})
         return conversation

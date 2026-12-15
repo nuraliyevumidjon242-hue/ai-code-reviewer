@@ -1,14 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Request
-from fastapi.responses import RedirectResponse
-from sqlalchemy.ext.asyncio import AsyncSession
-from app.api.deps import get_current_user, get_auth_service, get_current_user_optional
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.api.deps import get_auth_service, get_current_user
+from app.core.config import settings
+from app.models.user import User
 from app.schemas.auth import (
-    UserResponse, Token, LoginRequest, RegisterRequest,
-    UserUpdate, ChangePasswordRequest, OAuthCallbackRequest
+    ChangePasswordRequest,
+    LoginRequest,
+    OAuthCallbackRequest,
+    RegisterRequest,
+    Token,
+    UserResponse,
+    UserUpdate,
 )
 from app.services.auth import AuthService
-from app.core.config import settings
-import structlog
 
 logger = structlog.get_logger()
 
@@ -17,8 +22,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/register", response_model=Token)
 async def register(
-    user_data: RegisterRequest,
-    auth_service: AuthService = Depends(get_auth_service)
+    user_data: RegisterRequest, auth_service: AuthService = Depends(get_auth_service)
 ):
     try:
         user, token = await auth_service.register(user_data)
@@ -29,8 +33,7 @@ async def register(
 
 @router.post("/login", response_model=Token)
 async def login(
-    credentials: LoginRequest,
-    auth_service: AuthService = Depends(get_auth_service)
+    credentials: LoginRequest, auth_service: AuthService = Depends(get_auth_service)
 ):
     try:
         user, token = await auth_service.login(credentials.email, credentials.password)
@@ -48,11 +51,13 @@ async def get_me(current_user: User = Depends(get_current_user)):
 async def update_me(
     user_data: UserUpdate,
     current_user: User = Depends(get_current_user),
-    auth_service: AuthService = Depends(get_auth_service)
+    auth_service: AuthService = Depends(get_auth_service),
 ):
     user = await auth_service.update_user(current_user.id, user_data)
     if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
     return UserResponse.model_validate(user)
 
 
@@ -60,15 +65,15 @@ async def update_me(
 async def change_password(
     password_data: ChangePasswordRequest,
     current_user: User = Depends(get_current_user),
-    auth_service: AuthService = Depends(get_auth_service)
+    auth_service: AuthService = Depends(get_auth_service),
 ):
     success = await auth_service.change_password(
-        current_user.id,
-        password_data.current_password,
-        password_data.new_password
+        current_user.id, password_data.current_password, password_data.new_password
     )
     if not success:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid current password")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid current password"
+        )
     return {"message": "Password changed successfully"}
 
 
@@ -103,11 +108,13 @@ async def github_oauth():
 async def oauth_callback(
     provider: str,
     callback_data: OAuthCallbackRequest,
-    auth_service: AuthService = Depends(get_auth_service)
+    auth_service: AuthService = Depends(get_auth_service),
 ):
     if provider not in ["google", "github"]:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported provider")
-    
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported provider"
+        )
+
     try:
         user, token = await auth_service.oauth_login(provider, callback_data.code)
         return Token(access_token=token, user=UserResponse.model_validate(user))
@@ -124,8 +131,7 @@ async def logout():
 
 @router.post("/forgot-password")
 async def forgot_password(
-    email: str,
-    auth_service: AuthService = Depends(get_auth_service)
+    email: str, auth_service: AuthService = Depends(get_auth_service)
 ):
     await auth_service.request_password_reset(email)
     # Always return success to prevent email enumeration
@@ -134,11 +140,12 @@ async def forgot_password(
 
 @router.post("/reset-password")
 async def reset_password(
-    token: str,
-    new_password: str,
-    auth_service: AuthService = Depends(get_auth_service)
+    token: str, new_password: str, auth_service: AuthService = Depends(get_auth_service)
 ):
     success = await auth_service.reset_password(token, new_password)
     if not success:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset token")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token",
+        )
     return {"message": "Password reset successfully"}

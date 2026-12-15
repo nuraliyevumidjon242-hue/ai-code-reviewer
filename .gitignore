@@ -37,6 +37,7 @@ yarn-error.log*
 
 # Testing
 coverage/
+coverage.xml
 .nyc_output/
 htmlcov/
 .coverage

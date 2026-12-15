@@ -1,7 +1,7 @@
-from pydantic_settings import BaseSettings
-from pydantic import Field
 from typing import Optional
-import os
+
+from pydantic import Field
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
@@ -13,9 +13,11 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = Field(..., description="PostgreSQL async connection string")
-    
+
     # Redis
-    REDIS_URL: str = Field(default="redis://localhost:6379", description="Redis connection string")
+    REDIS_URL: str = Field(
+        default="redis://localhost:6379", description="Redis connection string"
+    )
 
     # JWT
     JWT_SECRET: str = Field(..., description="JWT secret key")

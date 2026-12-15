@@ -42,11 +42,14 @@ types, not live API connectivity.
 production launch.**
 
 Before deploying, configure valid AI and OAuth credentials, PostgreSQL and Redis
-services, production URLs, and strong secret values. The production dependency audit reported four advisories (one critical, two
-high, and one moderate), including a critical Next.js finding; upgrade and
-re-audit dependencies before production release. NextAuth.js was updated to a
-patched version. The complete CI lint workflow has not been run, and CI
-deployment jobs currently contain placeholder deployment steps.
+services, production URLs, and strong secret values. The production dependency
+audit reported four advisories (one critical, two high, and one moderate),
+including a critical Next.js finding; upgrade and re-audit dependencies before
+production release. NextAuth.js was updated to a patched version.
+
+The backend CI runs Black, isort, Ruff, and tests. Mypy is deferred until the
+legacy SQLAlchemy models are migrated to typed mappings. CI deployment jobs
+currently contain placeholder deployment steps.
 
 ## Run locally
 

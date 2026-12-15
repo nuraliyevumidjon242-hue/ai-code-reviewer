@@ -1,15 +1,16 @@
+import ast
+import json
+import os
+import re
 import subprocess
 import tempfile
-import os
-import json
-import ast
-import re
-from typing import List, Dict, Any, Optional, Tuple
 from dataclasses import dataclass
-from app.services.ai_provider import get_ai_provider, AIResponse
-from app.schemas.review import IssueType, IssueSeverity
-from app.core.config import settings
+from typing import Any, Dict, List, Optional
+
 import structlog
+
+from app.schemas.review import IssueSeverity, IssueType
+from app.services.ai_provider import get_ai_provider
 
 logger = structlog.get_logger()
 
@@ -36,152 +37,182 @@ class CodeReviewService:
         code: str,
         language: str,
         skill_level: str = "beginner",
-        filename: Optional[str] = None
+        filename: Optional[str] = None,
     ) -> Dict[str, Any]:
         # 1. Static analysis
         static_issues = await self._run_static_analysis(code, language, filename)
-        
+
         # 2. AI review
         ai_result = await self._ai_review(code, language, static_issues, skill_level)
-        
+
         # 3. Big O analysis
         complexity = await self._analyze_complexity(code, language)
-        
-        # 4. Combine results
-        return self._combine_results(static_issues, ai_result, complexity, code, language)
 
-    async def _run_static_analysis(self, code: str, language: str, filename: Optional[str] = None) -> List[StaticIssue]:
+        # 4. Combine results
+        return self._combine_results(
+            static_issues, ai_result, complexity, code, language
+        )
+
+    async def _run_static_analysis(
+        self, code: str, language: str, filename: Optional[str] = None
+    ) -> List[StaticIssue]:
         issues = []
-        
+
         if language == "python":
             issues.extend(await self._analyze_python(code, filename))
         elif language in ("javascript", "typescript"):
             issues.extend(await self._analyze_js_ts(code, language, filename))
-        
+
         return issues
 
-    async def _analyze_python(self, code: str, filename: Optional[str] = None) -> List[StaticIssue]:
+    async def _analyze_python(
+        self, code: str, filename: Optional[str] = None
+    ) -> List[StaticIssue]:
         issues = []
-        
+
         # Syntax check with AST
         try:
-            tree = ast.parse(code)
+            ast.parse(code)
         except SyntaxError as e:
-            issues.append(StaticIssue(
-                type=IssueType.SYNTAX,
-                severity=IssueSeverity.CRITICAL,
-                line=e.lineno or 1,
-                column=e.offset or 0,
-                end_line=e.end_lineno,
-                end_column=e.end_offset,
-                message=f"Syntax error: {e.msg}",
-                rule_id="python:syntax_error",
-            ))
+            issues.append(
+                StaticIssue(
+                    type=IssueType.SYNTAX,
+                    severity=IssueSeverity.CRITICAL,
+                    line=e.lineno or 1,
+                    column=e.offset or 0,
+                    end_line=e.end_lineno,
+                    end_column=e.end_offset,
+                    message=f"Syntax error: {e.msg}",
+                    rule_id="python:syntax_error",
+                )
+            )
             return issues  # Can't analyze further if syntax is broken
-        
+
         # Ruff linting
         try:
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False, encoding='utf-8') as f:
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=".py", delete=False, encoding="utf-8"
+            ) as f:
                 f.write(code)
                 temp_file = f.name
-            
+
             result = subprocess.run(
                 ["ruff", "check", "--output-format=json", temp_file],
                 capture_output=True,
                 text=True,
-                timeout=30
+                timeout=30,
             )
-            
+
             if result.stdout:
                 ruff_issues = json.loads(result.stdout)
                 for issue in ruff_issues:
-                    issues.append(StaticIssue(
-                        type=self._map_ruff_type(issue.get("code", "")),
-                        severity=self._map_ruff_severity(issue.get("code", "")),
-                        line=issue["location"]["row"],
-                        column=issue["location"]["column"],
-                        end_line=issue["end_location"]["row"],
-                        end_column=issue["end_location"]["column"],
-                        message=issue["message"],
-                        rule_id=f"ruff:{issue['code']}",
-                    ))
-            
+                    issues.append(
+                        StaticIssue(
+                            type=self._map_ruff_type(issue.get("code", "")),
+                            severity=self._map_ruff_severity(issue.get("code", "")),
+                            line=issue["location"]["row"],
+                            column=issue["location"]["column"],
+                            end_line=issue["end_location"]["row"],
+                            end_column=issue["end_location"]["column"],
+                            message=issue["message"],
+                            rule_id=f"ruff:{issue['code']}",
+                        )
+                    )
+
             os.unlink(temp_file)
         except Exception as e:
             logger.warning("ruff_analysis_failed", error=str(e))
-        
+
         # Pylint for more checks
         try:
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False, encoding='utf-8') as f:
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=".py", delete=False, encoding="utf-8"
+            ) as f:
                 f.write(code)
                 temp_file = f.name
-            
+
             result = subprocess.run(
                 ["pylint", "--output-format=json", temp_file],
                 capture_output=True,
                 text=True,
-                timeout=60
+                timeout=60,
             )
-            
+
             if result.stdout:
                 pylint_issues = json.loads(result.stdout)
                 for issue in pylint_issues:
-                    issues.append(StaticIssue(
-                        type=self._map_pylint_type(issue.get("type", "")),
-                        severity=self._map_pylint_severity(issue.get("type", "")),
-                        line=issue["line"],
-                        column=issue["column"],
-                        end_line=issue.get("endLine"),
-                        end_column=issue.get("endColumn"),
-                        message=issue["message"],
-                        rule_id=f"pylint:{issue['message-id']}",
-                    ))
-            
-            os.unlink(temp_file)
-        except Exception as e:
-            logger.warning("pylint_analysis_failed", error=str(e))
-        
-        return issues
-
-    async def _analyze_js_ts(self, code: str, language: str, filename: Optional[str] = None) -> List[StaticIssue]:
-        issues = []
-        ext = ".ts" if language == "typescript" else ".js"
-        
-        try:
-            with tempfile.NamedTemporaryFile(mode='w', suffix=ext, delete=False, encoding='utf-8') as f:
-                f.write(code)
-                temp_file = f.name
-            
-            # ESLint
-            result = subprocess.run(
-                ["npx", "eslint", "--format=json", "--no-eslintrc", 
-                 "--parser-options=ecmaVersion:2022,sourceType:module",
-                 "--env=es2022,browser,node",
-                 "--rule='no-unused-vars:error'", temp_file],
-                capture_output=True,
-                text=True,
-                timeout=60
-            )
-            
-            if result.stdout:
-                eslint_results = json.loads(result.stdout)
-                for file_result in eslint_results:
-                    for issue in file_result.get("messages", []):
-                        issues.append(StaticIssue(
-                            type=self._map_eslint_type(issue.get("ruleId", "")),
-                            severity=self._map_eslint_severity(issue.get("severity", 1)),
+                    issues.append(
+                        StaticIssue(
+                            type=self._map_pylint_type(issue.get("type", "")),
+                            severity=self._map_pylint_severity(issue.get("type", "")),
                             line=issue["line"],
                             column=issue["column"],
                             end_line=issue.get("endLine"),
                             end_column=issue.get("endColumn"),
                             message=issue["message"],
-                            rule_id=f"eslint:{issue['ruleId']}",
-                        ))
-            
+                            rule_id=f"pylint:{issue['message-id']}",
+                        )
+                    )
+
+            os.unlink(temp_file)
+        except Exception as e:
+            logger.warning("pylint_analysis_failed", error=str(e))
+
+        return issues
+
+    async def _analyze_js_ts(
+        self, code: str, language: str, filename: Optional[str] = None
+    ) -> List[StaticIssue]:
+        issues = []
+        ext = ".ts" if language == "typescript" else ".js"
+
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=ext, delete=False, encoding="utf-8"
+            ) as f:
+                f.write(code)
+                temp_file = f.name
+
+            # ESLint
+            result = subprocess.run(
+                [
+                    "npx",
+                    "eslint",
+                    "--format=json",
+                    "--no-eslintrc",
+                    "--parser-options=ecmaVersion:2022,sourceType:module",
+                    "--env=es2022,browser,node",
+                    "--rule='no-unused-vars:error'",
+                    temp_file,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+
+            if result.stdout:
+                eslint_results = json.loads(result.stdout)
+                for file_result in eslint_results:
+                    for issue in file_result.get("messages", []):
+                        issues.append(
+                            StaticIssue(
+                                type=self._map_eslint_type(issue.get("ruleId", "")),
+                                severity=self._map_eslint_severity(
+                                    issue.get("severity", 1)
+                                ),
+                                line=issue["line"],
+                                column=issue["column"],
+                                end_line=issue.get("endLine"),
+                                end_column=issue.get("endColumn"),
+                                message=issue["message"],
+                                rule_id=f"eslint:{issue['ruleId']}",
+                            )
+                        )
+
             os.unlink(temp_file)
         except Exception as e:
             logger.warning("eslint_analysis_failed", error=str(e))
-        
+
         return issues
 
     def _map_ruff_type(self, code: str) -> IssueType:
@@ -246,13 +277,15 @@ class CodeReviewService:
         code: str,
         language: str,
         static_issues: List[StaticIssue],
-        skill_level: str
+        skill_level: str,
     ) -> Dict[str, Any]:
         static_summary = self._format_static_issues(static_issues)
-        
+
         system_prompt = self._get_system_prompt(language, skill_level)
-        user_prompt = self._get_review_prompt(code, language, static_summary, skill_level)
-        
+        user_prompt = self._get_review_prompt(
+            code, language, static_summary, skill_level
+        )
+
         schema = {
             "type": "object",
             "properties": {
@@ -263,8 +296,14 @@ class CodeReviewService:
                     "items": {
                         "type": "object",
                         "properties": {
-                            "type": {"type": "string", "enum": [t.value for t in IssueType]},
-                            "severity": {"type": "string", "enum": [s.value for s in IssueSeverity]},
+                            "type": {
+                                "type": "string",
+                                "enum": [t.value for t in IssueType],
+                            },
+                            "severity": {
+                                "type": "string",
+                                "enum": [s.value for s in IssueSeverity],
+                            },
                             "line_start": {"type": "integer"},
                             "line_end": {"type": "integer"},
                             "title": {"type": "string"},
@@ -275,31 +314,39 @@ class CodeReviewService:
                             "benefit": {"type": "string"},
                             "potential_drawback": {"type": "string"},
                         },
-                        "required": ["type", "severity", "title", "explanation", "suggestion"]
-                    }
-                }
+                        "required": [
+                            "type",
+                            "severity",
+                            "title",
+                            "explanation",
+                            "suggestion",
+                        ],
+                    },
+                },
             },
-            "required": ["summary", "score", "issues"]
+            "required": ["summary", "score", "issues"],
         }
-        
+
         try:
-            result = await self.ai_provider.generate_structured(user_prompt, schema, system_prompt)
+            result = await self.ai_provider.generate_structured(
+                user_prompt, schema, system_prompt
+            )
             return result
         except Exception as e:
             logger.error("ai_review_failed", error=str(e))
             return {
                 "summary": "AI review failed, showing static analysis only",
                 "score": 50,
-                "issues": []
+                "issues": [],
             }
 
     def _get_system_prompt(self, language: str, skill_level: str) -> str:
         level_descriptions = {
             "beginner": "Beginner programmer learning fundamentals. Explain concepts clearly with examples.",
             "intermediate": "Intermediate programmer familiar with language features. Focus on best practices and patterns.",
-            "advanced": "Advanced programmer. Focus on optimization, architecture, and edge cases."
+            "advanced": "Advanced programmer. Focus on optimization, architecture, and edge cases.",
         }
-        
+
         return f"""You are an expert {language} code reviewer and programming tutor.
 Target audience: {level_descriptions.get(skill_level, level_descriptions["beginner"])}
 
@@ -321,7 +368,9 @@ For each issue, provide:
 
 Be educational, not just critical. Guide the user to understand and learn."""
 
-    def _get_review_prompt(self, code: str, language: str, static_summary: str, skill_level: str) -> str:
+    def _get_review_prompt(
+        self, code: str, language: str, static_summary: str, skill_level: str
+    ) -> str:
         return f"""Language: {language}
 Skill level: {skill_level}
 
@@ -338,7 +387,7 @@ Please provide a comprehensive review in the specified JSON format."""
     def _format_static_issues(self, issues: List[StaticIssue]) -> str:
         if not issues:
             return "No static analysis issues found."
-        
+
         lines = []
         for issue in issues[:20]:  # Limit to first 20
             lines.append(
@@ -359,7 +408,7 @@ Please provide a comprehensive review in the specified JSON format."""
             "space_complexity": "Unknown",
             "confidence": "low",
             "details": {},
-            "limitations": ["Language not supported for AST analysis"]
+            "limitations": ["Language not supported for AST analysis"],
         }
 
     def _analyze_python_complexity(self, code: str) -> Dict[str, Any]:
@@ -371,15 +420,15 @@ Please provide a comprehensive review in the specified JSON format."""
                 "space_complexity": "Unknown",
                 "confidence": "low",
                 "details": {},
-                "limitations": ["Syntax error prevents analysis"]
+                "limitations": ["Syntax error prevents analysis"],
             }
-        
+
         visitor = ComplexityVisitor()
         visitor.visit(tree)
-        
+
         time_complexity = visitor.get_time_complexity()
         space_complexity = visitor.get_space_complexity()
-        
+
         return {
             "time_complexity": time_complexity,
             "space_complexity": space_complexity,
@@ -394,22 +443,21 @@ Please provide a comprehensive review in the specified JSON format."""
             "limitations": [
                 "AST analysis cannot determine runtime values",
                 "Complexity is estimated based on code structure",
-                "Library function complexities are assumed"
-            ]
+                "Library function complexities are assumed",
+            ],
         }
 
     def _analyze_js_ts_complexity(self, code: str) -> Dict[str, Any]:
         # Simple regex-based analysis for JS/TS
-        loops = len(re.findall(r'\b(for|while)\s*\(', code))
-        nested_loops = 0
+        loops = len(re.findall(r"\b(for|while)\s*\(", code))
         recursive = 0
-        
+
         # Check for recursion (simplified)
-        func_names = re.findall(r'function\s+(\w+)\s*\(', code)
+        func_names = re.findall(r"function\s+(\w+)\s*\(", code)
         for name in func_names:
-            if re.search(rf'\b{name}\s*\(', code):
+            if re.search(rf"\b{name}\s*\(", code):
                 recursive += 1
-        
+
         if loops == 0:
             time_complexity = "O(1)"
         elif loops == 1:
@@ -418,7 +466,7 @@ Please provide a comprehensive review in the specified JSON format."""
             time_complexity = "O(n²)"
         else:
             time_complexity = "O(n^k)"
-        
+
         return {
             "time_complexity": time_complexity,
             "space_complexity": "O(1)" if recursive == 0 else "O(n)",
@@ -430,8 +478,8 @@ Please provide a comprehensive review in the specified JSON format."""
             "limitations": [
                 "Regex-based analysis is approximate",
                 "Cannot analyze dynamic code",
-                "Library complexities not accounted for"
-            ]
+                "Library complexities not accounted for",
+            ],
         }
 
     def _combine_results(
@@ -440,39 +488,47 @@ Please provide a comprehensive review in the specified JSON format."""
         ai_result: Dict[str, Any],
         complexity: Dict[str, Any],
         code: str,
-        language: str
+        language: str,
     ) -> Dict[str, Any]:
         # Convert static issues to AI format
         all_issues = []
-        
+
         for issue in static_issues:
-            all_issues.append({
-                "type": issue.type.value,
-                "severity": issue.severity.value,
-                "line_start": issue.line,
-                "line_end": issue.end_line,
-                "column_start": issue.column,
-                "column_end": issue.end_column,
-                "title": issue.message.split(":")[0] if ":" in issue.message else issue.message[:50],
-                "explanation": issue.message,
-                "suggestion": f"Fix the {issue.type.value} issue: {issue.message}",
-                "code_snippet": self._get_code_snippet(code, issue.line),
-                "fixed_code_snippet": None,
-                "benefit": "Fixes static analysis issue",
-                "potential_drawback": None,
-                "rule_id": issue.rule_id,
-                "source": "static"
-            })
-        
+            all_issues.append(
+                {
+                    "type": issue.type.value,
+                    "severity": issue.severity.value,
+                    "line_start": issue.line,
+                    "line_end": issue.end_line,
+                    "column_start": issue.column,
+                    "column_end": issue.end_column,
+                    "title": (
+                        issue.message.split(":")[0]
+                        if ":" in issue.message
+                        else issue.message[:50]
+                    ),
+                    "explanation": issue.message,
+                    "suggestion": f"Fix the {issue.type.value} issue: {issue.message}",
+                    "code_snippet": self._get_code_snippet(code, issue.line),
+                    "fixed_code_snippet": None,
+                    "benefit": "Fixes static analysis issue",
+                    "potential_drawback": None,
+                    "rule_id": issue.rule_id,
+                    "source": "static",
+                }
+            )
+
         # Add AI issues
         for issue in ai_result.get("issues", []):
             issue["source"] = "ai"
             all_issues.append(issue)
-        
+
         # Sort by severity and line
         severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
-        all_issues.sort(key=lambda x: (severity_order.get(x["severity"], 5), x.get("line_start", 0)))
-        
+        all_issues.sort(
+            key=lambda x: (severity_order.get(x["severity"], 5), x.get("line_start", 0))
+        )
+
         return {
             "status": "completed",
             "summary": ai_result.get("summary", "Code review completed"),
@@ -482,7 +538,7 @@ Please provide a comprehensive review in the specified JSON format."""
         }
 
     def _get_code_snippet(self, code: str, line: int, context: int = 2) -> str:
-        lines = code.split('\n')
+        lines = code.split("\n")
         start = max(0, line - 1 - context)
         end = min(len(lines), line + context)
         snippet_lines = []

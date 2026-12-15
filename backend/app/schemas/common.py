@@ -1,7 +1,6 @@
-from pydantic import BaseModel
-from typing import Optional, List, Any, Generic, TypeVar
-from datetime import datetime
+from typing import Any, Generic, List, Optional, TypeVar
 
+from pydantic import BaseModel
 
 T = TypeVar("T")
 
